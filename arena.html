@@ -1,0 +1,1241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neon Yard — Bot Skirmish</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #090b0d;
+      color: #f0f3ed;
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { background: #090b0d; }
+    #game, #hud { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; }
+    #game { cursor: crosshair; }
+    #hud { pointer-events: none; }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: linear-gradient(135deg, rgba(5, 7, 8, .83), rgba(8, 10, 11, .6));
+      backdrop-filter: blur(7px);
+      transition: opacity .2s ease;
+    }
+    .overlay.hidden { opacity: 0; pointer-events: none; }
+    .panel {
+      width: min(740px, 100%);
+      padding: clamp(24px, 4vw, 42px);
+      border: 1px solid rgba(255, 190, 62, .32);
+      border-radius: 8px;
+      background: linear-gradient(145deg, rgba(24, 27, 28, .98), rgba(12, 14, 15, .98));
+      box-shadow: 0 24px 90px rgba(0, 0, 0, .64), 0 0 55px rgba(255, 171, 37, .08);
+    }
+    .eyebrow { color: #ffbf42; font-size: 11px; font-weight: 900; letter-spacing: .2em; text-transform: uppercase; }
+    h1 { margin: 12px 0 8px; font-size: clamp(42px, 8vw, 70px); line-height: .9; letter-spacing: -.075em; font-weight: 1000; }
+    h1 span { color: #ffbd3e; }
+    .sub { max-width: 560px; margin: 0; color: #aab0ad; line-height: 1.55; }
+    .section-label { margin: 26px 0 10px; color: #8d9692; font-size: 10px; font-weight: 900; letter-spacing: .18em; text-transform: uppercase; }
+    .loadouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .loadout {
+      min-width: 0; padding: 12px 10px; border: 1px solid #353a39; border-radius: 5px;
+      background: #171a1a; color: #cfd3cd; cursor: pointer; text-align: left;
+      transition: border-color .15s, background .15s, transform .15s;
+    }
+    .loadout:hover { transform: translateY(-2px); border-color: #9c7d42; }
+    .loadout.selected { border-color: #ffbd3e; background: linear-gradient(135deg, #30291b, #1a1b19); box-shadow: inset 0 0 0 1px rgba(255,189,62,.13); }
+    .loadout .key { display: block; margin-bottom: 10px; color: #ffbd3e; font: 900 10px ui-monospace, monospace; }
+    .loadout strong { display: block; overflow: hidden; color: #f4f4ed; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .loadout small { display: block; margin-top: 5px; color: #929a95; font-size: 10px; line-height: 1.35; }
+    .controls { display: flex; flex-wrap: wrap; gap: 9px 18px; margin: 20px 0 22px; color: #c5cbc5; font-size: 12px; }
+    kbd { display: inline-block; min-width: 24px; padding: 3px 6px; border: 1px solid #444a47; border-radius: 3px; background: #242927; color: #f4f4ed; text-align: center; font: 800 10px ui-monospace, monospace; }
+    button {
+      width: 100%; padding: 14px 18px; border: 0; border-radius: 4px;
+      background: #ffbd3e; color: #19150a; cursor: pointer;
+      font: 950 13px system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+      transition: transform .15s, background .15s;
+    }
+    button:hover { transform: translateY(-2px); background: #ffd16f; }
+    .foot { margin-top: 13px; color: #717a74; font-size: 10px; text-align: center; }
+    @media (max-width: 560px) { .loadouts { grid-template-columns: repeat(2, 1fr); } .controls { gap: 8px 12px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game" aria-label="Neon Yard offline arena shooter"></canvas>
+  <canvas id="hud" aria-hidden="true"></canvas>
+  <div class="overlay" id="overlay">
+    <section class="panel">
+      <div class="eyebrow">Local server // bot skirmish</div>
+      <h1>NEON <span>YARD</span></h1>
+      <p class="sub">A high-speed arena warmup. Pick a class, slide into the fight, and rack up eliminations against the training squad.</p>
+      <div class="section-label">Choose your class · 1–4 to switch in match</div>
+      <div class="loadouts" id="loadouts">
+        <button class="loadout selected" data-weapon="0"><span class="key">01 / FLEX</span><strong>RANGER</strong><small>Assault rifle · all-rounder</small></button>
+        <button class="loadout" data-weapon="1"><span class="key">02 / SPEED</span><strong>RUNNER</strong><small>SMG · fast handling</small></button>
+        <button class="loadout" data-weapon="2"><span class="key">03 / PRECISION</span><strong>MARKSMAN</strong><small>Long rifle · heavy hit</small></button>
+        <button class="loadout" data-weapon="3"><span class="key">04 / CLOSE</span><strong>BREACHER</strong><small>Shotgun · devastating up close</small></button>
+      </div>
+      <div class="controls">
+        <div><kbd>W A S D</kbd> Move</div>
+        <div><kbd>Mouse</kbd> Aim</div>
+        <div><kbd>Hold click</kbd> Fire</div>
+        <div><kbd>Space</kbd> Jump</div>
+        <div><kbd>Shift</kbd> Sprint</div>
+        <div><kbd>Ctrl</kbd> Slide</div>
+        <div><kbd>R</kbd> Reload</div>
+        <div><kbd>Esc</kbd> Pause</div>
+      </div>
+      <button id="start">Deploy to arena</button>
+      <div class="foot">Single-player training match · no account · no network · mouse capture releases with Esc</div>
+    </section>
+  </div>
+  <script>
+  (() => {
+    "use strict";
+
+    const canvas = document.getElementById("game");
+    const hudCanvas = document.getElementById("hud");
+    const ctx = hudCanvas.getContext("2d");
+    const gl = canvas.getContext("webgl", { antialias: true, alpha: false, powerPreference: "high-performance" });
+    const overlay = document.getElementById("overlay");
+    const startButton = document.getElementById("start");
+    if (!gl) {
+      overlay.classList.remove("hidden");
+      startButton.disabled = true;
+      startButton.textContent = "WebGL required";
+      document.querySelector(".sub").textContent = "This browser does not support WebGL, which this 3D version requires.";
+      return;
+    }
+    const TAU = Math.PI * 2;
+    const FOV = Math.PI / 2.9;
+    const MAP_W = 32, MAP_H = 32;
+    const map = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(0));
+    for (let x = 0; x < MAP_W; x++) { map[0][x] = 1; map[MAP_H - 1][x] = 1; }
+    for (let y = 0; y < MAP_H; y++) { map[y][0] = 1; map[y][MAP_W - 1] = 1; }
+    for (let x = 3; x < MAP_W - 3; x++) {
+      if (![6, 7, 15, 16, 24, 25].includes(x)) {
+        map[7][x] = x % 5 === 0 ? 2 : 1;
+        map[24][x] = x % 4 === 0 ? 3 : 1;
+      }
+    }
+    for (let y = 3; y < MAP_H - 3; y++) {
+      if (![6, 7, 15, 16, 24, 25].includes(y)) {
+        map[y][8] = y % 4 === 0 ? 2 : 1;
+        map[y][23] = y % 5 === 0 ? 3 : 1;
+      }
+    }
+    for (let x = 11; x <= 20; x++) {
+      if (![14, 15, 16, 17].includes(x)) map[15][x] = 2;
+    }
+    for (let y = 11; y <= 20; y++) {
+      if (![14, 15, 16, 17].includes(y)) map[y][15] = 3;
+    }
+    for (const [x, y] of [[4, 11], [5, 11], [26, 11], [27, 11], [4, 20], [5, 20], [26, 20], [27, 20], [11, 4], [20, 4], [11, 27], [20, 27]]) map[y][x] = 4;
+    const spawns = [
+      [3.4, 3.4], [28.4, 3.4], [3.4, 28.4], [28.4, 28.4],
+      [15.4, 10.2], [15.4, 21.6], [10.3, 15.4], [21.6, 15.4]
+    ];
+    const weapons = [
+      { name: "Ranger AR", className: "RANGER", mag: 30, reserve: 120, damage: 34, rate: .12, reload: 1.45, range: 19, spread: .006, pellets: 1, color: "#e9ab3e", shape: "rifle" },
+      { name: "Runner SMG", className: "RUNNER", mag: 32, reserve: 160, damage: 19, rate: .075, reload: 1.3, range: 13, spread: .016, pellets: 1, color: "#70d7a4", shape: "smg" },
+      { name: "Marksman", className: "MARKSMAN", mag: 5, reserve: 35, damage: 120, rate: .78, reload: 1.8, range: 28, spread: .0015, pellets: 1, color: "#8fc7ff", shape: "sniper" },
+      { name: "Breacher", className: "BREACHER", mag: 6, reserve: 42, damage: 17, rate: .58, reload: 1.65, range: 6, spread: .075, pellets: 7, color: "#ef8350", shape: "shotgun" }
+    ];
+    const weaponStates = weapons.map(gun => ({ ammo: gun.mag, reserve: gun.reserve }));
+    const player = { x: 15.5, y: 15.5, angle: -Math.PI / 2, hp: 100, ammo: weapons[0].mag, reserve: weapons[0].reserve, weapon: 0, score: 0, kills: 0, deaths: 0, reloading: 0, fireTimer: 0, hurt: 0, bob: 0, jump: 0, jumpV: 0, slide: 0, slideCooldown: 0, slideX: 0, slideY: 0, respawn: 0 };
+    const keys = new Set();
+    const bots = [];
+    let width = 960;
+    let height = 600;
+    let started = false;
+    let paused = false;
+    let pointerLocked = false;
+    let lastTime = performance.now();
+    let hitFlash = 0;
+    let muzzleFlash = 0;
+    let mouseDown = false;
+    let wave = 1;
+    let waveDelay = 0;
+    let matchTime = 0;
+    const killFeed = [];
+    let audioContext;
+
+    const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+    const wrapAngle = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    const wallAt = (x, y) => {
+      const mx = Math.floor(x), my = Math.floor(y);
+      if (mx < 0 || my < 0 || mx >= MAP_W || my >= MAP_H) return 1;
+      return Number(map[my][mx]) || 0;
+    };
+    const blocked = (x, y, radius = .2) =>
+      wallAt(x - radius, y - radius) || wallAt(x + radius, y - radius) ||
+      wallAt(x - radius, y + radius) || wallAt(x + radius, y + radius);
+
+    function compileShader(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error("WebGL shader compile failed: " + message);
+      }
+      return shader;
+    }
+
+    function createProgram(vertexSource, fragmentSource) {
+      const program = gl.createProgram();
+      gl.attachShader(program, compileShader(gl.VERTEX_SHADER, vertexSource));
+      gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, fragmentSource));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        throw new Error("WebGL program link failed: " + gl.getProgramInfoLog(program));
+      }
+      return program;
+    }
+
+    function createMeshBuffer(data) {
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      return buffer;
+    }
+
+    function createBoxVertices(target, cx, cy, cz, sx, sy, sz, color) {
+      const x0 = cx - sx / 2, x1 = cx + sx / 2;
+      const y0 = cy - sy / 2, y1 = cy + sy / 2;
+      const z0 = cz - sz / 2, z1 = cz + sz / 2;
+      const faces = [
+        [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[0,0,1]],
+        [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[0,0,-1]],
+        [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[1,0,0]],
+        [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],[-1,0,0]],
+        [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0],[0,1,0]],
+        [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[0,-1,0]]
+      ];
+      const order = [0,1,2,0,2,3];
+      for (const face of faces) for (const index of order) {
+        target.push(...face[index], ...face[4], ...color);
+      }
+    }
+
+    function buildArenaMesh() {
+      const vertices = [];
+      for (let z = 0; z < MAP_H; z++) for (let x = 0; x < MAP_W; x++) {
+        const floorColor = (x + z) % 2 === 0 ? [.28,.29,.27] : [.25,.26,.24];
+        const lane = x % 8 === 3 || z % 8 === 3;
+        createBoxVertices(vertices, x + .5, -.06, z + .5, 1, .12, 1,
+          lane ? [.34,.31,.25] : floorColor);
+        const tile = map[z][x];
+        if (!tile) continue;
+        const height = tile === 4 ? .95 : tile === 2 ? 2.8 : tile === 3 ? 2.45 : 3.3;
+        const color = tile === 4 ? [.43,.29,.17] : tile === 2 ? [.33,.32,.27] : tile === 3 ? [.37,.24,.18] : [.3,.32,.3];
+        createBoxVertices(vertices, x + .5, height / 2, z + .5, .99, height, .99, color);
+        if (tile !== 4) {
+          createBoxVertices(vertices, x + .5, .15, z + .5, 1.015, .18, 1.015, tile === 3 ? [.66,.29,.12] : [.72,.49,.18]);
+          createBoxVertices(vertices, x + .5, height - .16, z + .5, 1.005, .07, 1.005, [.58,.47,.29]);
+        } else {
+          createBoxVertices(vertices, x + .5, .52, z + .5, 1.005, .08, 1.005, [.83,.48,.15]);
+        }
+      }
+      for (let i = 0; i < 9; i++) {
+        const h = 5 + (i * 7 % 6);
+        const x = i % 2 ? -2.2 : MAP_W + 2.2;
+        const z = 2 + i * 3.2;
+        createBoxVertices(vertices, x, h / 2, z, 2.5, h, 2.5, [.19 + i % 3 * .025,.22,.24]);
+        createBoxVertices(vertices, x, h + .08, z, 2.7, .16, 2.7, [.72,.38,.16]);
+      }
+      return { buffer: createMeshBuffer(new Float32Array(vertices)), count: vertices.length / 9 };
+    }
+
+    function mat4Multiply(a, b) {
+      const out = new Float32Array(16);
+      for (let column = 0; column < 4; column++) {
+        for (let row = 0; row < 4; row++) {
+          out[column * 4 + row] =
+            a[row] * b[column * 4] +
+            a[4 + row] * b[column * 4 + 1] +
+            a[8 + row] * b[column * 4 + 2] +
+            a[12 + row] * b[column * 4 + 3];
+        }
+      }
+      return out;
+    }
+
+    function perspective(fov, aspect, near, far) {
+      const f = 1 / Math.tan(fov / 2);
+      const out = new Float32Array(16);
+      out[0] = f / aspect;
+      out[5] = f;
+      out[10] = (far + near) / (near - far);
+      out[11] = -1;
+      out[14] = (2 * far * near) / (near - far);
+      return out;
+    }
+
+    function lookAt(eye, target, up) {
+      const normalize = v => {
+        const length = Math.hypot(v[0], v[1], v[2]) || 1;
+        return [v[0] / length, v[1] / length, v[2] / length];
+      };
+      const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+      const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+      const z = normalize([eye[0]-target[0], eye[1]-target[1], eye[2]-target[2]]);
+      const x = normalize(cross(up, z));
+      const y = cross(z, x);
+      return new Float32Array([
+        x[0], y[0], z[0], 0,
+        x[1], y[1], z[1], 0,
+        x[2], y[2], z[2], 0,
+        -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+      ]);
+    }
+
+    function modelMatrix(x, y, z, sx, sy, sz, rotation = 0) {
+      const c = Math.cos(rotation), s = Math.sin(rotation);
+      return new Float32Array([
+        c*sx, 0, -s*sx, 0,
+        0, sy, 0, 0,
+        s*sz, 0, c*sz, 0,
+        x, y, z, 1
+      ]);
+    }
+
+    const worldVertexShader = `
+      attribute vec3 aPosition;
+      attribute vec3 aNormal;
+      attribute vec3 aColor;
+      uniform mat4 uViewProjection;
+      uniform mat4 uModel;
+      uniform vec3 uCameraPosition;
+      varying vec3 vColor;
+      varying vec3 vNormal;
+      varying float vDistance;
+      void main() {
+        vec4 world = uModel * vec4(aPosition, 1.0);
+        vec4 viewPosition = uViewProjection * world;
+        gl_Position = viewPosition;
+        vColor = aColor;
+        vNormal = normalize(mat3(uModel) * aNormal);
+        vDistance = distance(world.xyz, uCameraPosition);
+      }
+    `;
+    const worldFragmentShader = `
+      precision mediump float;
+      uniform vec3 uTint;
+      uniform vec3 uEmissive;
+      varying vec3 vColor;
+      varying vec3 vNormal;
+      varying float vDistance;
+      void main() {
+        vec3 n = normalize(vNormal);
+        vec3 lightDir = normalize(vec3(-0.45, 0.82, 0.34));
+        float diffuse = max(dot(n, lightDir), 0.0);
+        float light = 0.42 + diffuse * 0.82;
+        float fog = smoothstep(25.0, 52.0, vDistance);
+        vec3 base = vColor * uTint * light + uEmissive;
+        vec3 fogColor = vec3(0.49, 0.48, 0.43);
+        gl_FragColor = vec4(mix(base, fogColor, fog), 1.0);
+      }
+    `;
+    const skyVertexShader = `
+      attribute vec2 aPosition;
+      varying vec2 vUV;
+      void main() { vUV = aPosition * 0.5 + 0.5; gl_Position = vec4(aPosition, 1.0, 1.0); }
+    `;
+    const skyFragmentShader = `
+      precision mediump float;
+      varying vec2 vUV;
+      uniform float uTime;
+      void main() {
+        vec3 horizon = vec3(0.82, 0.51, 0.32);
+        vec3 zenith = vec3(0.11, 0.18, 0.28);
+        float height = smoothstep(0.42, 0.98, vUV.y);
+        vec3 sky = mix(horizon, zenith, height);
+        float sun = 1.0 - smoothstep(0.025, 0.075, distance(vUV, vec2(0.77, 0.61)));
+        float glow = 1.0 - smoothstep(0.04, 0.42, distance(vUV, vec2(0.77, 0.61)));
+        sky = mix(sky, vec3(1.0, 0.75, 0.43), glow * 0.3);
+        sky = mix(sky, vec3(1.0, 0.9, 0.65), sun);
+        gl_FragColor = vec4(sky, 1.0);
+      }
+    `;
+
+    function initializeRenderer() {
+      const worldProgram = createProgram(worldVertexShader, worldFragmentShader);
+      const skyProgram = createProgram(skyVertexShader, skyFragmentShader);
+      const world = {
+        program: worldProgram,
+        position: gl.getAttribLocation(worldProgram, "aPosition"),
+        normal: gl.getAttribLocation(worldProgram, "aNormal"),
+        color: gl.getAttribLocation(worldProgram, "aColor"),
+        viewProjection: gl.getUniformLocation(worldProgram, "uViewProjection"),
+        model: gl.getUniformLocation(worldProgram, "uModel"),
+        tint: gl.getUniformLocation(worldProgram, "uTint"),
+        emissive: gl.getUniformLocation(worldProgram, "uEmissive"),
+        camera: gl.getUniformLocation(worldProgram, "uCameraPosition")
+      };
+      const sky = {
+        program: skyProgram,
+        position: gl.getAttribLocation(skyProgram, "aPosition"),
+        time: gl.getUniformLocation(skyProgram, "uTime"),
+        buffer: createMeshBuffer(new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]))
+      };
+      const cubeData = [];
+      createBoxVertices(cubeData, 0, 0, 0, 1, 1, 1, [1,1,1]);
+      const arena = buildArenaMesh();
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.disable(gl.CULL_FACE);
+      return {
+        world, sky, arena,
+        cubeBuffer: createMeshBuffer(new Float32Array(cubeData)),
+        cubeCount: cubeData.length / 9
+      };
+    }
+
+    function resize() {
+      const scale = Math.min(1.25, window.devicePixelRatio || 1);
+      width = Math.max(640, Math.floor(innerWidth * scale));
+      height = Math.max(400, Math.floor(innerHeight * scale));
+      canvas.width = width;
+      canvas.height = height;
+      hudCanvas.width = width;
+      hudCanvas.height = height;
+      if (gl) gl.viewport(0, 0, width, height);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+    let renderer;
+    try {
+      renderer = initializeRenderer();
+    } catch (error) {
+      overlay.classList.remove("hidden");
+      startButton.disabled = true;
+      startButton.textContent = "Renderer unavailable";
+      document.querySelector(".sub").textContent = error.message;
+      console.error("Neon Yard WebGL initialization failed.", error);
+      return;
+    }
+
+    function makeBot(index, x, y) {
+      return {
+        id: index, x, y, hp: 100, alive: true, respawn: 0,
+        fireTimer: .5 + Math.random() * 1.2, strafe: Math.random() < .5 ? -1 : 1,
+        changeDir: 1 + Math.random() * 2, color: ["#f06a50", "#e7b448", "#8d7ce2", "#58a9d8"][index % 4],
+        name: ["BOT_01", "BOT_02", "BOT_03", "BOT_04", "BOT_05"][index % 5]
+      };
+    }
+    for (let i = 0; i < 5; i++) bots.push(makeBot(i, spawns[i][0], spawns[i][1]));
+
+    function playTone(freq, duration, type = "square", volume = .035) {
+      try {
+        audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
+        if (audioContext.state === "suspended") audioContext.resume();
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioContext.currentTime);
+        gain.gain.setValueAtTime(volume, audioContext.currentTime);
+        gain.gain.exponentialRampToValueAtTime(.001, audioContext.currentTime + duration);
+        osc.connect(gain).connect(audioContext.destination);
+        osc.start();
+        osc.stop(audioContext.currentTime + duration);
+      } catch (_) {
+        // Audio is optional; the game remains playable when browser audio is unavailable.
+      }
+    }
+
+    function lineOfSight(x1, y1, x2, y2) {
+      const d = Math.hypot(x2 - x1, y2 - y1);
+      const steps = Math.ceil(d * 12);
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        if (wallAt(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)) return false;
+      }
+      return true;
+    }
+
+    function tryMove(entity, dx, dy, radius = .2) {
+      if (!blocked(entity.x + dx, entity.y, radius)) entity.x += dx;
+      if (!blocked(entity.x, entity.y + dy, radius)) entity.y += dy;
+    }
+
+    function reload() {
+      const gun = weapons[player.weapon];
+      if (player.reloading > 0 || player.ammo === gun.mag || player.reserve <= 0) return;
+      player.reloading = gun.reload;
+      playTone(210, .08, "triangle", .025);
+    }
+
+    function selectWeapon(index) {
+      if (index < 0 || index >= weapons.length || index === player.weapon) return;
+      weaponStates[player.weapon] = { ammo: player.ammo, reserve: player.reserve };
+      player.weapon = index;
+      player.ammo = weaponStates[index].ammo;
+      player.reserve = weaponStates[index].reserve;
+      player.reloading = 0;
+      player.fireTimer = .18;
+      document.querySelectorAll(".loadout").forEach(card => {
+        card.classList.toggle("selected", Number(card.dataset.weapon) === index);
+      });
+    }
+
+    document.getElementById("loadouts").addEventListener("click", event => {
+      const card = event.target.closest("[data-weapon]");
+      if (card) selectWeapon(Number(card.dataset.weapon));
+    });
+
+    function fire() {
+      if (!started || paused || player.respawn > 0 || player.reloading > 0 || player.fireTimer > 0) return;
+      if (player.ammo <= 0) { reload(); return; }
+      const gun = weapons[player.weapon];
+      player.ammo--;
+      player.fireTimer = gun.rate;
+      muzzleFlash = gun.shape === "sniper" ? .16 : .085;
+      playTone(gun.shape === "sniper" ? 75 : gun.shape === "shotgun" ? 88 : 115, .09, "sawtooth", .04);
+      const hits = new Map();
+      for (let pellet = 0; pellet < gun.pellets; pellet++) {
+        const shotAngle = player.angle + (Math.random() - .5) * gun.spread;
+        let target = null;
+        let best = gun.range;
+        for (const bot of bots) {
+          if (!bot.alive) continue;
+          const dx = bot.x - player.x, dy = bot.y - player.y;
+          const dist = Math.hypot(dx, dy);
+          const angle = Math.abs(wrapAngle(Math.atan2(dy, dx) - shotAngle));
+          if (angle < Math.atan2(.3, dist) + .008 && dist < best && lineOfSight(player.x, player.y, bot.x, bot.y)) {
+            target = bot;
+            best = dist;
+          }
+        }
+        if (target) hits.set(target, (hits.get(target) || 0) + gun.damage * (gun.shape === "shotgun" ? clamp(1 - best / (gun.range * 1.25), .2, 1) : 1));
+      }
+      for (const [target, damage] of hits) {
+        target.hp -= damage;
+        hitFlash = .16;
+        playTone(490, .06, "sine", .02);
+        if (target.hp <= 0) {
+          target.alive = false;
+          target.respawn = 2.1;
+          player.score += 100;
+          player.kills++;
+          player.hp = Math.min(100, player.hp + 8);
+          playTone(760, .14, "triangle", .035);
+          killFeed.unshift({ text: "YOU  ▸  " + target.name, age: 0, color: gun.color });
+          if (killFeed.length > 4) killFeed.pop();
+          if (bots.every(bot => !bot.alive)) waveDelay = 2.5;
+        }
+      }
+    }
+
+    function startGame() {
+      started = true;
+      paused = false;
+      overlay.classList.add("hidden");
+      if (canvas.requestPointerLock) canvas.requestPointerLock();
+      lastTime = performance.now();
+    }
+    startButton.addEventListener("click", startGame);
+    canvas.addEventListener("mousedown", event => {
+      if (event.button !== 0) return;
+      mouseDown = true;
+      if (started && !paused) fire();
+    });
+    document.addEventListener("mouseup", () => { mouseDown = false; });
+    canvas.addEventListener("click", () => {
+      if (!started) { startGame(); return; }
+      if (paused) { paused = false; overlay.classList.add("hidden"); }
+      if (canvas.requestPointerLock) canvas.requestPointerLock();
+    });
+    document.addEventListener("pointerlockchange", () => {
+      pointerLocked = document.pointerLockElement === canvas;
+      if (started && !pointerLocked) {
+        paused = true;
+        overlay.classList.remove("hidden");
+        startButton.textContent = "Resume match";
+      } else if (pointerLocked) {
+        paused = false;
+        overlay.classList.add("hidden");
+        startButton.textContent = "Enter the arena";
+      }
+    });
+    document.addEventListener("mousemove", event => {
+      if (pointerLocked && started && !paused) player.angle = wrapAngle(player.angle + event.movementX * .0024);
+    });
+    document.addEventListener("keydown", event => {
+      const key = event.key.toLowerCase();
+      if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) event.preventDefault();
+      keys.add(key);
+      if (key === "r") reload();
+      if (key >= "1" && key <= "4") selectWeapon(Number(key) - 1);
+      if (key === " " && player.jump <= 0 && started && !paused) player.jumpV = 4.5;
+      if (key === "control" && started && !paused && player.slideCooldown <= 0) {
+        const forward = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
+        const side = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
+        const sx = Math.cos(player.angle) * forward - Math.sin(player.angle) * side;
+        const sy = Math.sin(player.angle) * forward + Math.cos(player.angle) * side;
+        const length = Math.hypot(sx, sy);
+        if (length > 0) {
+          player.slide = .48;
+          player.slideCooldown = 1.15;
+          player.slideX = sx / length;
+          player.slideY = sy / length;
+        }
+      }
+      if (key === "escape" && started && !pointerLocked) {
+        paused = true;
+        overlay.classList.remove("hidden");
+        startButton.textContent = "Resume match";
+      }
+    });
+    document.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+    window.addEventListener("blur", () => { keys.clear(); mouseDown = false; });
+    window.addEventListener("contextmenu", event => event.preventDefault());
+
+    function updateBots(dt) {
+      for (const bot of bots) {
+        if (!bot.alive) {
+          bot.respawn -= dt;
+          if (bot.respawn <= 0) {
+            const spawn = spawns[bot.id % spawns.length];
+            bot.x = spawn[0] + (Math.random() - .5) * .5;
+            bot.y = spawn[1] + (Math.random() - .5) * .5;
+            bot.hp = 100;
+            bot.alive = true;
+            bot.fireTimer = .8 + Math.random();
+          }
+          continue;
+        }
+        const dx = player.x - bot.x, dy = player.y - bot.y;
+        const dist = Math.hypot(dx, dy);
+        bot.changeDir -= dt;
+        if (bot.changeDir <= 0) {
+          bot.strafe = Math.random() < .5 ? -1 : 1;
+          bot.changeDir = 1 + Math.random() * 2.2;
+        }
+        let moveAngle = Math.atan2(dy, dx);
+        if (dist < 3.4) moveAngle += bot.strafe * 1.15;
+        else moveAngle += bot.strafe * .3;
+        const speed = dist > 5 ? 2.15 : dist < 2.2 ? -.9 : 1.05;
+        const bx = Math.cos(moveAngle) * speed * dt;
+        const by = Math.sin(moveAngle) * speed * dt;
+        const oldX = bot.x, oldY = bot.y;
+        tryMove(bot, bx, by, .22);
+        if (Math.hypot(bot.x - oldX, bot.y - oldY) < .003) {
+          bot.strafe *= -1;
+          const evade = moveAngle + Math.PI * .5;
+          tryMove(bot, Math.cos(evade) * dt, Math.sin(evade) * dt, .22);
+        }
+        bot.fireTimer -= dt;
+        if (player.hp > 0 && dist < 10 && bot.fireTimer <= 0 && lineOfSight(bot.x, bot.y, player.x, player.y)) {
+          bot.fireTimer = 1.05 + Math.random() * 1.1;
+          if (Math.random() < clamp(.76 - dist * .045, .18, .62)) {
+            player.hp -= 7 + Math.random() * 5;
+            player.hurt = .2;
+            playTone(180, .07, "triangle", .018);
+            if (player.hp <= 0) {
+              player.hp = 0;
+              player.deaths++;
+              player.respawn = 1.5;
+              killFeed.unshift({ text: bot.name + "  ▸  YOU", age: 0, color: bot.color });
+              if (killFeed.length > 4) killFeed.pop();
+            }
+          }
+        }
+      }
+    }
+
+    function update(dt) {
+      if (!started || paused) return;
+      dt = Math.min(dt, .04);
+      matchTime += dt;
+      player.slideCooldown = Math.max(0, player.slideCooldown - dt);
+      player.fireTimer = Math.max(0, player.fireTimer - dt);
+      player.hurt = Math.max(0, player.hurt - dt);
+      hitFlash = Math.max(0, hitFlash - dt);
+      muzzleFlash = Math.max(0, muzzleFlash - dt);
+      for (let i = killFeed.length - 1; i >= 0; i--) {
+        killFeed[i].age += dt;
+        if (killFeed[i].age > 5) killFeed.splice(i, 1);
+      }
+      if (player.reloading > 0) {
+        player.reloading -= dt;
+        if (player.reloading <= 0) {
+          const needed = weapons[player.weapon].mag - player.ammo;
+          const loaded = Math.min(needed, player.reserve);
+          player.ammo += loaded;
+          player.reserve -= loaded;
+          player.reloading = 0;
+          playTone(330, .07, "triangle", .025);
+        }
+      }
+      if (player.respawn > 0) {
+        player.respawn -= dt;
+        if (player.respawn <= 0) {
+          player.x = 15.5; player.y = 15.5;
+          player.hp = 100;
+          player.ammo = weapons[player.weapon].mag;
+          player.reserve = Math.max(weapons[player.weapon].reserve, player.reserve);
+          weaponStates[player.weapon] = { ammo: player.ammo, reserve: player.reserve };
+          player.respawn = 0;
+        }
+      }
+      if (waveDelay > 0) {
+        waveDelay -= dt;
+        if (waveDelay <= 0) {
+          wave++;
+          for (const bot of bots) {
+            const spawn = spawns[bot.id % spawns.length];
+            bot.x = spawn[0]; bot.y = spawn[1]; bot.hp = 100; bot.alive = true; bot.respawn = 0;
+          }
+          player.hp = Math.min(100, player.hp + 20);
+        }
+      }
+      if (player.hp <= 0) {
+        updateBots(dt);
+        return;
+      }
+      const forward = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
+      const side = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
+      let dx = Math.cos(player.angle) * forward - Math.sin(player.angle) * side;
+      let dy = Math.sin(player.angle) * forward + Math.cos(player.angle) * side;
+      const length = Math.hypot(dx, dy) || 1;
+      if (player.slide > 0) {
+        player.slide = Math.max(0, player.slide - dt);
+        dx = player.slideX * 8.2 * dt;
+        dy = player.slideY * 8.2 * dt;
+      } else {
+        const speed = (keys.has("shift") ? 6.3 : 4.45) + (player.weapon === 1 ? .35 : 0);
+        dx = dx / length * speed * dt;
+        dy = dy / length * speed * dt;
+      }
+      tryMove(player, dx, dy, .22);
+      if (forward || side || player.slide > 0) player.bob += dt * (keys.has("shift") || player.slide > 0 ? 16 : 11);
+      player.jump = Math.max(0, player.jump + player.jumpV * dt);
+      if (player.jump > 0 || player.jumpV > 0) {
+        player.jumpV -= 11.5 * dt;
+        if (player.jump <= 0) { player.jump = 0; player.jumpV = 0; }
+      }
+      if (keys.has("arrowleft")) player.angle = wrapAngle(player.angle - dt * 1.8);
+      if (keys.has("arrowright")) player.angle = wrapAngle(player.angle + dt * 1.8);
+      if (mouseDown) fire();
+      updateBots(dt);
+    }
+
+    function castRay(rayAngle) {
+      const rayX = Math.cos(rayAngle), rayY = Math.sin(rayAngle);
+      let mapX = Math.floor(player.x), mapY = Math.floor(player.y);
+      const deltaX = Math.abs(1 / (rayX || 1e-12));
+      const deltaY = Math.abs(1 / (rayY || 1e-12));
+      const stepX = rayX < 0 ? -1 : 1;
+      const stepY = rayY < 0 ? -1 : 1;
+      let sideX = rayX < 0 ? (player.x - mapX) * deltaX : (mapX + 1 - player.x) * deltaX;
+      let sideY = rayY < 0 ? (player.y - mapY) * deltaY : (mapY + 1 - player.y) * deltaY;
+      let side = 0, tile = 1, guard = 0;
+      while (guard++ < 40) {
+        if (sideX < sideY) { sideX += deltaX; mapX += stepX; side = 0; }
+        else { sideY += deltaY; mapY += stepY; side = 1; }
+        tile = wallAt(mapX + .001, mapY + .001);
+        if (tile) break;
+      }
+      const distance = Math.max(.05, (side === 0 ? sideX - deltaX : sideY - deltaY) * Math.cos(rayAngle - player.angle));
+      const wallX = side === 0 ? player.y + distance * Math.sin(rayAngle) : player.x + distance * Math.cos(rayAngle);
+      return { distance, tile, side, wallX: wallX - Math.floor(wallX) };
+    }
+
+    function renderWorld() {
+      const horizon = height * .48 + player.jump * height * .045;
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+      sky.addColorStop(0, "#141719");
+      sky.addColorStop(1, "#62615a");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, width, horizon);
+      const floor = ctx.createLinearGradient(0, horizon, 0, height);
+      floor.addColorStop(0, "#43413a");
+      floor.addColorStop(1, "#101211");
+      ctx.fillStyle = floor;
+      ctx.fillRect(0, horizon, width, height - horizon);
+      ctx.strokeStyle = "rgba(255, 195, 76, .11)";
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 8; i++) {
+        const y = horizon + Math.pow(i / 8, 2.05) * (height - horizon);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+      }
+      const columns = Math.ceil(width / 3);
+      const step = width / columns;
+      for (let i = 0; i < columns; i++) {
+        const cameraX = (2 * i / columns) - 1;
+        const rayAngle = player.angle + Math.atan(cameraX * Math.tan(FOV / 2));
+        const hit = castRay(rayAngle);
+        zBuffer[i] = hit.distance;
+        const wallH = Math.min(height * 2, height / hit.distance);
+        const top = horizon - wallH / 2;
+        const base = hit.tile === 2 ? [129, 117, 77] : hit.tile === 3 ? [158, 94, 55] : [107, 111, 106];
+        const shade = clamp(1 - hit.distance / 13, .17, .92) * (hit.side ? .72 : 1);
+        const stripe = hit.wallX < .035 || hit.wallX > .965 ? .72 : 1;
+        const light = shade * stripe;
+        ctx.fillStyle = `rgb(${Math.floor(base[0] * light)},${Math.floor(base[1] * light)},${Math.floor(base[2] * light)})`;
+        ctx.fillRect(i * step, top, step + 1, wallH);
+        if (wallH > 22 && (hit.wallX < .035 || hit.wallX > .965)) {
+          ctx.fillStyle = "rgba(225,255,255,.15)";
+          ctx.fillRect(i * step, top, step, Math.max(1, wallH * .012));
+        }
+        if (hit.tile !== 1 && wallH > 32) {
+          ctx.fillStyle = hit.tile === 2 ? "rgba(255,195,76,.28)" : "rgba(255,221,135,.18)";
+          ctx.fillRect(i * step, top + wallH * .47, step + 1, Math.max(1, wallH * .025));
+        }
+      }
+    }
+
+    function projectSprite(x, y) {
+      const dx = x - player.x, dy = y - player.y;
+      const planeX = -Math.sin(player.angle) * Math.tan(FOV / 2);
+      const planeY = Math.cos(player.angle) * Math.tan(FOV / 2);
+      const determinant = 1 / (planeX * Math.sin(player.angle) - Math.cos(player.angle) * planeY);
+      const transformX = determinant * (Math.sin(player.angle) * dx - Math.cos(player.angle) * dy);
+      const transformY = determinant * (-planeY * dx + planeX * dy);
+      return { x: (width / 2) * (1 + transformX / transformY), depth: transformY };
+    }
+
+    function drawBots() {
+      const visible = bots.filter(b => b.alive).map(bot => ({ bot, p: projectSprite(bot.x, bot.y) }))
+        .filter(item => item.p.depth > .15).sort((a, b) => b.p.depth - a.p.depth);
+      const horizon = height * .48 + player.jump * height * .045;
+      for (const { bot, p } of visible) {
+        const h = Math.min(height * 1.2, height / p.depth * .72);
+        const w = h * .48;
+        const left = p.x - w / 2;
+        const top = horizon - h * .52;
+        const centerColumn = Math.floor(p.x / width * zBuffer.length);
+        if (p.depth > (zBuffer[clamp(centerColumn, 0, zBuffer.length - 1)] || 99) + .15) continue;
+        const visibleRatio = clamp(1 - p.depth / 18, .45, 1);
+        ctx.save();
+        ctx.globalAlpha = visibleRatio;
+        ctx.fillStyle = "rgba(0,0,0,.32)";
+        ctx.beginPath(); ctx.ellipse(p.x, horizon + h * .48, w * .5, h * .08, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = "#202321";
+        ctx.fillRect(left + w * .2, top + h * .53, w * .6, h * .36);
+        ctx.fillStyle = bot.color;
+        ctx.beginPath();
+        ctx.moveTo(left + w * .12, top + h * .24);
+        ctx.lineTo(left + w * .28, top + h * .19);
+        ctx.lineTo(left + w * .72, top + h * .19);
+        ctx.lineTo(left + w * .88, top + h * .24);
+        ctx.lineTo(left + w * .79, top + h * .58);
+        ctx.lineTo(left + w * .21, top + h * .58);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "rgba(16,19,18,.48)";
+        ctx.fillRect(left + w * .37, top + h * .24, w * .26, h * .28);
+        ctx.fillStyle = "#d2d0c4";
+        ctx.beginPath();
+        ctx.moveTo(left + w * .28, top + h * .08);
+        ctx.lineTo(left + w * .38, top + h * .025);
+        ctx.lineTo(left + w * .64, top + h * .025);
+        ctx.lineTo(left + w * .75, top + h * .09);
+        ctx.lineTo(left + w * .72, top + h * .25);
+        ctx.lineTo(left + w * .29, top + h * .25);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#202726";
+        ctx.fillRect(left + w * .28, top + h * .13, w * .44, h * .07);
+        ctx.fillStyle = "#ffd05a";
+        ctx.fillRect(left + w * .33, top + h * .15, w * .34, h * .025);
+        ctx.fillStyle = "#252a28";
+        ctx.fillRect(left + w * .04, top + h * .28, w * .12, h * .3);
+        ctx.fillRect(left + w * .84, top + h * .28, w * .12, h * .3);
+        ctx.fillStyle = "#8b8b7e";
+        ctx.fillRect(left + w * .26, top + h * .85, w * .18, h * .14);
+        ctx.fillRect(left + w * .57, top + h * .85, w * .18, h * .14);
+        ctx.fillStyle = "#222725";
+        ctx.fillRect(left + w * .79, top + h * .43, w * .26, h * .055);
+        ctx.fillRect(left + w * 1.01, top + h * .4, w * .035, h * .12);
+        const barW = w * .7, barY = top - h * .07;
+        ctx.fillStyle = "rgba(0,0,0,.65)";
+        ctx.fillRect(p.x - barW / 2, barY, barW, Math.max(3, h * .035));
+        ctx.fillStyle = bot.hp > 45 ? "#69e7c2" : "#ff7278";
+        ctx.fillRect(p.x - barW / 2, barY, barW * clamp(bot.hp / 100, 0, 1), Math.max(3, h * .035));
+        ctx.fillStyle = "#f4f1e8";
+        ctx.font = `900 ${Math.max(9, h * .075)}px ui-monospace, monospace`;
+        ctx.textAlign = "center";
+        ctx.fillText(bot.name, p.x, barY - Math.max(3, h * .035));
+        ctx.restore();
+      }
+    }
+
+    function drawWeapon() {
+      const gun = weapons[player.weapon];
+      const scale = height / 620;
+      const bob = Math.sin(player.bob) * 7 * scale + (player.slide > 0 ? 14 * scale : 0);
+      const cx = width * .66, cy = height * .78 + bob;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.rotate(player.slide > 0 ? -.08 : 0);
+      ctx.fillStyle = "rgba(0,0,0,.28)";
+      ctx.beginPath(); ctx.ellipse(0, 115, 145, 32, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#b68c64";
+      ctx.beginPath(); ctx.moveTo(-154, 190); ctx.lineTo(-106, 92); ctx.lineTo(-37, 76); ctx.lineTo(3, 137); ctx.lineTo(-36, 210); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#d1a477";
+      ctx.beginPath(); ctx.moveTo(20, 205); ctx.lineTo(40, 120); ctx.lineTo(111, 92); ctx.lineTo(160, 153); ctx.lineTo(127, 220); ctx.closePath(); ctx.fill();
+      const gunColor = gun.color;
+      ctx.fillStyle = "#202524";
+      ctx.beginPath(); ctx.moveTo(-100, 54); ctx.lineTo(-62, 22); ctx.lineTo(99, 22); ctx.lineTo(125, 53); ctx.lineTo(103, 91); ctx.lineTo(-82, 91); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#414641";
+      ctx.fillRect(-71, 29, 150, 17);
+      ctx.fillStyle = gunColor;
+      ctx.fillRect(-56, 48, 101, 6);
+      ctx.fillStyle = "#151918";
+      ctx.fillRect(74, 34, gun.shape === "sniper" ? 112 : gun.shape === "shotgun" ? 88 : 68, 13);
+      ctx.fillStyle = "#686d64";
+      ctx.fillRect(122, 36, gun.shape === "sniper" ? 69 : gun.shape === "shotgun" ? 47 : 28, 8);
+      ctx.fillStyle = "#252a27";
+      ctx.fillRect(-108, 40, 34, 24);
+      ctx.fillRect(-124, 43, 21, 17);
+      if (gun.shape === "sniper") {
+        ctx.fillStyle = "#121615";
+        ctx.fillRect(-3, -3, 59, 23);
+        ctx.fillRect(12, -14, 30, 12);
+        ctx.fillStyle = gunColor;
+        ctx.fillRect(5, 5, 44, 4);
+      } else {
+        ctx.fillStyle = "#111514";
+        ctx.fillRect(-6, 8, 41, 12);
+        ctx.fillStyle = "#77786e";
+        ctx.fillRect(2, 10, 28, 4);
+      }
+      if (gun.shape === "shotgun") {
+        ctx.fillStyle = "#171b19";
+        ctx.fillRect(40, 62, 22, 56);
+        ctx.fillStyle = "#5c5b4e";
+        ctx.fillRect(43, 88, 17, 7);
+      } else {
+        ctx.fillStyle = "#171b19";
+        ctx.beginPath(); ctx.moveTo(16, 77); ctx.lineTo(51, 77); ctx.lineTo(44, 129); ctx.lineTo(25, 129); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = gunColor;
+      ctx.fillRect(-37, 25, 12, 4);
+      if (muzzleFlash > 0) {
+        ctx.fillStyle = `rgba(255,244,190,${clamp(muzzleFlash * 8, 0, 1)})`;
+        ctx.beginPath(); ctx.moveTo(188, 31); ctx.lineTo(233, 43); ctx.lineTo(188, 53); ctx.lineTo(170, 42); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "rgba(255,155,48,.65)";
+        ctx.beginPath(); ctx.moveTo(186, 36); ctx.lineTo(211, 42); ctx.lineTo(186, 47); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    let activeViewProjection;
+    let activeCamera;
+
+    function bindWorldBuffer(buffer) {
+      const world = renderer.world;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.enableVertexAttribArray(world.position);
+      gl.enableVertexAttribArray(world.normal);
+      gl.enableVertexAttribArray(world.color);
+      gl.vertexAttribPointer(world.position, 3, gl.FLOAT, false, 36, 0);
+      gl.vertexAttribPointer(world.normal, 3, gl.FLOAT, false, 36, 12);
+      gl.vertexAttribPointer(world.color, 3, gl.FLOAT, false, 36, 24);
+    }
+
+    function drawWorldMesh(buffer, count, model, tint = [1,1,1], emissive = [0,0,0]) {
+      const world = renderer.world;
+      bindWorldBuffer(buffer);
+      gl.uniformMatrix4fv(world.model, false, model);
+      gl.uniform3fv(world.tint, tint);
+      gl.uniform3fv(world.emissive, emissive);
+      gl.drawArrays(gl.TRIANGLES, 0, count);
+    }
+
+    function drawCubeAt(x, y, z, sx, sy, sz, color, rotation = 0, emissive = [0,0,0]) {
+      drawWorldMesh(renderer.cubeBuffer, renderer.cubeCount,
+        modelMatrix(x, y, z, sx, sy, sz, rotation), color, emissive);
+    }
+
+    function renderWorld3D() {
+      gl.viewport(0, 0, width, height);
+      gl.clearColor(.12, .17, .23, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(renderer.sky.program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, renderer.sky.buffer);
+      gl.enableVertexAttribArray(renderer.sky.position);
+      gl.vertexAttribPointer(renderer.sky.position, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform1f(renderer.sky.time, matchTime);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.enable(gl.DEPTH_TEST);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      const cameraY = 1.62 + clamp(player.jump, 0, 1.25) * .68;
+      activeCamera = [player.x, cameraY, player.y];
+      const target = [player.x + Math.cos(player.angle), cameraY, player.y + Math.sin(player.angle)];
+      const view = lookAt(activeCamera, target, [0,1,0]);
+      const projection = perspective(Math.PI / 2.75, width / height, .06, 90);
+      activeViewProjection = mat4Multiply(projection, view);
+      gl.useProgram(renderer.world.program);
+      gl.uniformMatrix4fv(renderer.world.viewProjection, false, activeViewProjection);
+      gl.uniform3fv(renderer.world.camera, activeCamera);
+      drawWorldMesh(renderer.arena.buffer, renderer.arena.count,
+        new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]));
+    }
+
+    function drawBot(bot) {
+      const angle = Math.atan2(player.y - bot.y, player.x - bot.x);
+      const c = Math.cos(angle), s = Math.sin(angle), rotation = -angle;
+      const part = (forward, up, side, sx, sy, sz, color, emissive = [0,0,0]) => {
+        drawCubeAt(
+          bot.x + c * forward - s * side,
+          up,
+          bot.y + s * forward + c * side,
+          sx, sy, sz, color, rotation, emissive
+        );
+      };
+      const armor = bot.color.slice(1).match(/.{2}/g).map(value => parseInt(value, 16) / 255);
+      part(-.05, .34, -.17, .28, .68, .25, [.16,.18,.17]);
+      part(-.05, .34, .17, .28, .68, .25, [.19,.2,.18]);
+      part(0, 1.04, 0, .56, .82, .67, armor);
+      part(.08, 1.1, 0, .18, .52, .45, [.16,.18,.17]);
+      part(.05, 1.48, -.35, .39, .24, .24, armor);
+      part(.05, 1.48, .35, .39, .24, .24, armor);
+      part(.03, 1.78, 0, .47, .44, .48, [.69,.68,.59]);
+      part(.28, 1.79, 0, .05, .13, .33, [.16,.21,.2]);
+      part(.31, 1.79, 0, .025, .055, .23, [1,.68,.23], [.32,.15,.035]);
+      part(.27, 1.98, 0, .25, .08, .42, [.3,.32,.28]);
+      part(.36, 1.08, .48, .44, .2, .19, [.2,.22,.2]);
+      part(.58, 1.12, .48, .54, .12, .12, [.11,.13,.12]);
+      part(.91, 1.12, .48, .18, .075, .075, [.42,.43,.38]);
+      part(.39, .94, .48, .18, .28, .15, [.23,.22,.18]);
+      drawCubeAt(bot.x, .035, bot.y, .62, .035, .46, [.09,.1,.09], 0);
+    }
+
+    function drawBots3D() {
+      for (const bot of bots) {
+        if (bot.alive) drawBot(bot);
+      }
+    }
+
+    function drawWeapon3D() {
+      const gun = weapons[player.weapon];
+      const angle = player.angle, c = Math.cos(angle), s = Math.sin(angle);
+      const rotation = -angle;
+      const bob = Math.sin(player.bob) * .035 + (player.slide > 0 ? -.12 : 0);
+      const gunY = .93 + bob - player.jump * .12;
+      const part = (forward, up, side, sx, sy, sz, color, emissive = [0,0,0]) => {
+        drawCubeAt(
+          player.x + c * forward - s * side,
+          up,
+          player.y + s * forward + c * side,
+          sx, sy, sz, color, rotation, emissive
+        );
+      };
+      part(.29, gunY - .15, .55, .52, .24, .25, [.34,.36,.33]);
+      part(.28, gunY - .15, .73, .42, .2, .19, [.52,.39,.27]);
+      part(.46, gunY, .31, .62, .2, .21, [.13,.16,.15]);
+      part(.19, gunY + .02, .31, .24, .16, .23, [.23,.26,.23]);
+      part(.56, gunY + .04, .31, .14, .22, .19, gun.shape === "sniper" ? [.16,.19,.19] : [.21,.23,.21]);
+      const barrelLength = gun.shape === "sniper" ? 1.03 : gun.shape === "shotgun" ? .68 : .52;
+      const barrelWidth = gun.shape === "shotgun" ? .17 : .105;
+      part(.83, gunY + .045, .31, barrelLength, barrelWidth, barrelWidth, [.11,.13,.12]);
+      part(.83 + barrelLength * .51, gunY + .045, .31, .08, barrelWidth * .72, barrelWidth * .72, [.49,.48,.42]);
+      part(.33, gunY - .22, .31, .19, .23, .15, [.12,.14,.13]);
+      part(.3, gunY + .14, .31, .38, .055, .27, [.2,.22,.2]);
+      part(.32, gunY + .18, .31, .21, .018, .22, gun.color === "#e9ab3e" ? [.95,.62,.18] : [.3,.55,.48], [.2,.09,.015]);
+      if (gun.shape === "sniper") {
+        part(.46, gunY + .24, .31, .32, .15, .16, [.09,.11,.11]);
+        part(.47, gunY + .33, .31, .14, .055, .13, [.3,.34,.31]);
+      } else {
+        part(.28, gunY - .3, .31, .18, .26, .13, [.12,.14,.13]);
+      }
+      if (gun.shape === "shotgun") {
+        part(.37, gunY - .35, .31, .16, .12, .28, [.28,.24,.18]);
+        part(.52, gunY - .35, .31, .12, .1, .26, [.38,.31,.2]);
+      }
+      if (muzzleFlash > 0) {
+        part(1.34 + barrelLength * .48, gunY + .045, .31, .32, .22, .22,
+          [1,.8,.42], [1,.5,.16]);
+      }
+    }
+
+    function drawMinimap() {
+      const size = Math.min(width * .19, 190);
+      const cell = size / MAP_W;
+      const x0 = width - size - 22, y0 = 22;
+      ctx.fillStyle = "rgba(9,11,11,.82)";
+      ctx.fillRect(x0 - 8, y0 - 8, size + 16, size + 16);
+      for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+        const tile = Number(map[y][x]);
+        if (!tile) continue;
+        ctx.fillStyle = tile === 2 ? "#796d48" : tile === 3 ? "#804b32" : "#555953";
+        ctx.fillRect(x0 + x * cell, y0 + y * cell, cell - 1, cell - 1);
+      }
+      for (const bot of bots) if (bot.alive) {
+        ctx.fillStyle = bot.color;
+        ctx.beginPath(); ctx.arc(x0 + bot.x * cell, y0 + bot.y * cell, Math.max(2.4, cell * .2), 0, TAU); ctx.fill();
+      }
+      ctx.fillStyle = "#ffca52";
+      ctx.beginPath(); ctx.arc(x0 + player.x * cell, y0 + player.y * cell, Math.max(3, cell * .24), 0, TAU); ctx.fill();
+      ctx.strokeStyle = "#ffca52"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x0 + player.x * cell, y0 + player.y * cell);
+      ctx.lineTo(x0 + (player.x + Math.cos(player.angle) * .8) * cell, y0 + (player.y + Math.sin(player.angle) * .8) * cell);
+      ctx.stroke();
+    }
+
+    function drawHud() {
+      const unit = width / 1000;
+      const pad = 24 * unit;
+      const screenH = height / unit;
+      const gun = weapons[player.weapon];
+      ctx.save();
+      ctx.scale(unit, unit);
+      ctx.fillStyle = "rgba(10,12,12,.76)";
+      ctx.fillRect(pad, pad, 192, 65);
+      ctx.fillStyle = "#ffbf42";
+      ctx.font = "900 10px ui-monospace, monospace";
+      ctx.fillText("NEON YARD  /  FFA", pad + 13, pad + 18);
+      ctx.fillStyle = "#f3f2e9";
+      ctx.font = "900 23px ui-monospace, monospace";
+      ctx.fillText(String(player.score).padStart(5, "0"), pad + 13, pad + 49);
+      ctx.fillStyle = "#929991";
+      ctx.font = "800 9px ui-monospace, monospace";
+      ctx.fillText("SCORE", pad + 92, pad + 46);
+      ctx.fillText("WAVE " + String(wave).padStart(2, "0"), pad + 139, pad + 46);
+
+      const centerX = 500;
+      ctx.fillStyle = "rgba(10,12,12,.72)";
+      ctx.fillRect(centerX - 100, pad, 200, 39);
+      ctx.fillStyle = "#f4f2e9";
+      ctx.font = "900 11px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("BOT SKIRMISH", centerX, pad + 16);
+      const mins = String(Math.floor(matchTime / 60)).padStart(2, "0");
+      const secs = String(Math.floor(matchTime % 60)).padStart(2, "0");
+      ctx.fillStyle = "#ffbf42";
+      ctx.font = "800 12px ui-monospace, monospace";
+      ctx.fillText(mins + ":" + secs, centerX, pad + 32);
+      ctx.textAlign = "left";
+
+      const panelX = pad, panelY = screenH - 91;
+      ctx.fillStyle = "rgba(10,12,12,.82)";
+      ctx.fillRect(panelX, panelY, 245, 67);
+      ctx.fillStyle = "#aab0a6";
+      ctx.font = "900 9px ui-monospace, monospace";
+      ctx.fillText("VITALS", panelX + 12, panelY + 16);
+      ctx.fillStyle = "#373c38";
+      ctx.fillRect(panelX + 12, panelY + 26, 145, 8);
+      ctx.fillStyle = player.hp > 35 ? "#ffbf42" : "#f05d50";
+      ctx.fillRect(panelX + 12, panelY + 26, 145 * clamp(player.hp / 100, 0, 1), 8);
+      ctx.fillStyle = "#f4f2e9";
+      ctx.font = "900 13px ui-monospace, monospace";
+      ctx.fillText(Math.ceil(player.hp) + " HP", panelX + 168, panelY + 34);
+      ctx.fillStyle = "#9da39c";
+      ctx.font = "800 9px ui-monospace, monospace";
+      ctx.fillText("K " + player.kills + "    D " + player.deaths, panelX + 12, panelY + 53);
+      for (let i = 0; i < weapons.length; i++) {
+        const x = panelX + 118 + i * 28;
+        ctx.fillStyle = i === player.weapon ? "#ffbf42" : "#363b37";
+        ctx.fillRect(x, panelY + 44, 23, 16);
+        ctx.fillStyle = i === player.weapon ? "#191712" : "#bcc0b8";
+        ctx.font = "900 8px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(String(i + 1), x + 11.5, panelY + 55);
+      }
+      ctx.textAlign = "left";
+
+      const ammoX = 1000 - 238;
+      const ammoY = screenH - 91;
+      ctx.fillStyle = "rgba(10,12,12,.84)";
+      ctx.fillRect(ammoX, ammoY, 214, 67);
+      ctx.fillStyle = gun.color;
+      ctx.font = "900 9px ui-monospace, monospace";
+      ctx.fillText(player.reloading > 0 ? "RELOADING..." : gun.className + " / " + gun.name, ammoX + 13, ammoY + 16);
+      ctx.fillStyle = "#f4f2e9";
+      ctx.font = "900 26px ui-monospace, monospace";
+      ctx.fillText(String(player.ammo).padStart(2, "0"), ammoX + 13, ammoY + 51);
+      ctx.fillStyle = "#949b94";
+      ctx.font = "800 12px ui-monospace, monospace";
+      ctx.fillText("/ " + String(player.reserve).padStart(2, "0"), ammoX + 63, ammoY + 49);
+      ctx.fillStyle = "#707871";
+      ctx.font = "800 8px ui-monospace, monospace";
+      ctx.fillText("R  RELOAD", ammoX + 139, ammoY + 49);
+      ctx.restore();
+
+      const cx = width / 2, cy = height * .48 + player.jump * height * .045;
+      ctx.strokeStyle = hitFlash > 0 ? "#fff" : "#f5f0d7";
+      ctx.lineWidth = Math.max(1.5, width / 800);
+      const gap = hitFlash > 0 ? 9 : 7, arm = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx - gap - arm, cy); ctx.lineTo(cx - gap, cy);
+      ctx.moveTo(cx + gap, cy); ctx.lineTo(cx + gap + arm, cy);
+      ctx.moveTo(cx, cy - gap - arm); ctx.lineTo(cx, cy - gap);
+      ctx.moveTo(cx, cy + gap); ctx.lineTo(cx, cy + gap + arm);
+      ctx.stroke();
+      if (player.hurt > 0) {
+        ctx.fillStyle = `rgba(255,52,66,${player.hurt * .3})`;
+        ctx.fillRect(0, 0, width, height);
+      }
+      if (hitFlash > 0) {
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy - 10); ctx.lineTo(cx - 4, cy - 4);
+        ctx.moveTo(cx + 10, cy - 10); ctx.lineTo(cx + 4, cy - 4);
+        ctx.moveTo(cx - 10, cy + 10); ctx.lineTo(cx - 4, cy + 4);
+        ctx.moveTo(cx + 10, cy + 10); ctx.lineTo(cx + 4, cy + 4);
+        ctx.stroke();
+      }
+      drawMinimap();
+      for (let i = 0; i < killFeed.length; i++) {
+        const item = killFeed[i];
+        const x = width - 210, y = height * .38 + i * 24;
+        ctx.globalAlpha = clamp(1 - Math.max(0, item.age - 3.8) / 1.2, 0, 1);
+        ctx.fillStyle = "rgba(9,11,11,.76)";
+        ctx.fillRect(x, y, 190, 20);
+        ctx.fillStyle = item.color;
+        ctx.fillRect(x, y, 3, 20);
+        ctx.fillStyle = "#f3f2e9";
+        ctx.font = "900 10px ui-monospace, monospace";
+        ctx.fillText(item.text, x + 12, y + 14);
+      }
+      ctx.globalAlpha = 1;
+      if (player.respawn > 0) {
+        ctx.fillStyle = "rgba(8,10,10,.48)";
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = "#f3f2e9";
+        ctx.textAlign = "center";
+        ctx.font = `1000 ${Math.max(28, width * .045)}px system-ui, sans-serif`;
+        ctx.fillText("ELIMINATED", width / 2, height * .44);
+        ctx.fillStyle = "#ffbf42";
+        ctx.font = `900 ${Math.max(12, width * .015)}px ui-monospace, monospace`;
+        ctx.fillText("REDEPLOYING", width / 2, height * .49);
+        ctx.textAlign = "left";
+      }
+      if (waveDelay > 0) {
+        ctx.fillStyle = "#fff4d1";
+        ctx.textAlign = "center";
+        ctx.font = `800 ${Math.max(20, width * .028)}px ui-monospace, monospace`;
+        ctx.fillText("WAVE CLEAR", width / 2, height * .3);
+        ctx.textAlign = "left";
+      }
+    }
+
+    function frame(now) {
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+      update(dt);
+      ctx.clearRect(0, 0, width, height);
+      renderWorld3D();
+      drawBots3D();
+      drawWeapon3D();
+      drawHud();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
